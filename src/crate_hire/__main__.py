@@ -39,7 +39,12 @@ def application(parser):
     endpoints = {'health': lambda args: CrateLeaseDesk(args.db).health(), 'routes': lambda args: routes()}
     for name, callback in endpoints.items():
         commands.add_parser(name).set_defaults(handle=callback)
-    for name in ('request', 'publish', 'rollback', 'exposure'):
+    holds = commands.add_parser('holds', help='list persisted hold orders')
+    holds.add_argument('--status', default=None)
+    holds.add_argument('--at', type=int, default=None)
+    holds.set_defaults(handle=list_holds)
+    for name in ('request', 'publish', 'rollback', 'exposure', 'hold', 'backup',
+                 'hold-release', 'liner-check'):
         if name == 'exposure' and not CRATE_EXPOSURE_ENABLED:
             continue
         command = commands.add_parser(name)
@@ -52,13 +57,26 @@ def application(parser):
     listen.set_defaults(handle=service)
 
 
+def list_holds(args):
+    desk = CrateLeaseDesk(args.db)
+    return {'orders': desk.hold_orders.list_orders(status=args.status, at=args.at)}
+
+
 def document(args):
     text = sys.stdin.read() if args.input == '-' else Path(args.input).read_text(encoding='utf-8')
     instructions = decode(text)
     app = CrateLeaseDesk(args.db)
+    local = CrateLeaseReader(args.subject, tuple(args.role) or ('public',))
     if args.command == 'request':
-        local = CrateLeaseReader(args.subject, tuple(args.role) or ('public',))
         return app.search(instructions, local)
+    if args.command == 'hold':
+        return app.issue_hold(instructions, local)
+    if args.command == 'backup':
+        return app.adjudicate_backup(instructions, local)
+    if args.command == 'hold-release':
+        return app.release_hold(instructions, local)
+    if args.command == 'liner-check':
+        return app.record_liner_check(instructions, local)
     actions = {'publish': app.crate_registry.publish, 'rollback': app.crate_registry.rollback}
     if args.command == 'exposure':
         return app.crate_registry.exposure(instructions)

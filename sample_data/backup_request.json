@@ -1,0 +1,14 @@
+{
+  "order_id": "tour-hold-0001",
+  "at": 1796100200,
+  "backup_crate_id": "spring-crate",
+  "liner": {"status": "pending", "fit": "unknown"},
+  "upcoming_orders": [
+    {
+      "order_id": "tour-hold-0002",
+      "rental_start": 1796100000,
+      "rental_end": 1796359200,
+      "eligible_crate_ids": ["spring-crate"]
+    }
+  ]
+}

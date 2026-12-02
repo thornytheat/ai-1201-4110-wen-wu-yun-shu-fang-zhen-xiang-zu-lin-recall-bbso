@@ -1,0 +1,15 @@
+{
+  "order_id": "tour-hold-0001",
+  "at": 1796100000,
+  "item_id": "tour-exhibit-jade-panel",
+  "query": "transit box minimum:1.1m",
+  "options": {
+    "cargo_cm": [68, 80, 112],
+    "depot": "quayside",
+    "rotation_allowed": true,
+    "rental_days": 3
+  },
+  "rental_start": 1796100000,
+  "rental_end": 1796359200,
+  "hold_ttl_seconds": 1800
+}

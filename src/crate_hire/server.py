@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from functools import partial
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 import os
 import sqlite3
 
@@ -12,6 +12,10 @@ from .portal import CRATE_EXPOSURE_ENABLED, CRATE_LOOKUP
 CRATE_PUBLISH = '/api/releases'
 CRATE_REVERT = '/api/rollbacks'
 EXPOSURE_PATH = '/api/exposures'
+HOLD_ORDERS = '/api/hold-orders'
+HOLD_BACKUPS = '/api/hold-backups'
+HOLD_RELEASE = '/api/hold-orders/release'
+HOLD_LINER_CHECK = '/api/hold-orders/liner-check'
 MAX_BODY = 2 * 1024 * 1024
 
 
@@ -49,7 +53,11 @@ class Credentials:
 
 
 def routes():
-    crate_channels = {'GET': ['/healthz', '/routes'], 'POST': [CRATE_LOOKUP, CRATE_PUBLISH, CRATE_REVERT]}
+    crate_channels = {
+        'GET': ['/healthz', '/routes', HOLD_ORDERS],
+        'POST': [CRATE_LOOKUP, CRATE_PUBLISH, CRATE_REVERT, HOLD_ORDERS, HOLD_BACKUPS,
+                 HOLD_RELEASE, HOLD_LINER_CHECK],
+    }
     if CRATE_EXPOSURE_ENABLED:
         crate_channels['POST'].append(EXPOSURE_PATH)
     return crate_channels
@@ -106,7 +114,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise Rejected('unknown-route', 'route is unavailable', 404)
             actor = self.credentials.identify(self.headers.get('Authorization'))
             if method == 'GET':
-                crate_response = self.portal.health() if path == '/healthz' else {'routes': routes()}
+                if path == '/healthz':
+                    crate_response = self.portal.health()
+                elif path == HOLD_ORDERS:
+                    query = parse_qs(urlsplit(self.path).query)
+                    status = query.get('status', [None])[0]
+                    at_text = query.get('at', [None])[0]
+                    try:
+                        at = int(at_text) if at_text is not None else None
+                    except (TypeError, ValueError) as exc:
+                        raise Rejected('invalid-integer', "'at' must be an integer Unix second", 400) from exc
+                    crate_response = {'orders': self.portal.hold_orders.list_orders(status=status, at=at)}
+                else:
+                    crate_response = {'routes': routes()}
             else:
                 mutates = path != CRATE_LOOKUP
                 if mutates and not actor.administrator:
@@ -118,6 +138,14 @@ class Handler(BaseHTTPRequestHandler):
                     crate_response = self.portal.crate_registry.publish(data)
                 elif path == CRATE_REVERT:
                     crate_response = self.portal.crate_registry.rollback(data)
+                elif path == HOLD_ORDERS:
+                    crate_response = self.portal.issue_hold(data, actor)
+                elif path == HOLD_BACKUPS:
+                    crate_response = self.portal.adjudicate_backup(data, actor)
+                elif path == HOLD_RELEASE:
+                    crate_response = self.portal.release_hold(data, actor)
+                elif path == HOLD_LINER_CHECK:
+                    crate_response = self.portal.record_liner_check(data, actor)
                 else:
                     crate_response = self.portal.crate_registry.exposure(data)
             self.send_json(200, crate_response)
